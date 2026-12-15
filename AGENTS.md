@@ -1,0 +1,31 @@
+# AGENTS.md — SigmaOS-debdiff
+
+## Build & Test
+
+```sh
+cargo build
+cargo test
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
+```
+
+## Rules
+
+- No unsafe code (`#![forbid(unsafe_code)]`).
+- No hardcoded secrets — env vars or secret manager only.
+- GPL-3.0-or-later. SigmaOS identity only; no upstream project references.
+- Single `main` branch; tests follow AAA pattern.
+- Component manifest: `COMPONENT.toml`. Interconnect: `tools-sigmaos.sh`.
+- NO DEMO & NO STUB — real working code only.
+- Fidelity target: byte-identical observable behaviour vs the reference
+  tool where applicable.
+
+## Component notes
+
+- `debdiff`-compatible comparison of Debian binary and source packages:
+  .deb/.udeb pairs, .changes pairs, --from/--to multi-package sets, and
+  .dsc source-package diffs via interdiff/dpkg-source/diff delegation.
+- Options: --move/--move-regex, --renamed, --exclude, --dirs/--nodirs,
+  --control/--nocontrol/--controlfiles, --wp/--wl/--wt, --show-moved,
+  --diffstat, --ignore-space, --debs-dir, --quiet, --auto-ver-sort,
+  --unpack-tarballs, --apply-patches, --no-conf/--noconf, --help, --version.

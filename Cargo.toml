@@ -1,0 +1,33 @@
+[package]
+name = "sigmaos-debdiff"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+authors = ["SigmaOS Contributors"]
+description = "debdiff-compatible comparison of Debian binary/source packages"
+repository = "https://github.com/AaryanSinghChauhan09/SigmaOS-debdiff"
+license = "GPL-3.0-or-later"
+keywords = ["sigmaos", "os", "debian", "packages"]
+categories = ["os"]
+publish = false
+
+[lib]
+name = "sigmaos_debdiff"
+path = "src/lib.rs"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "debdiff"
+path = "src/main.rs"
+
+[dependencies]
+regex = "1"
+thiserror = "1.0"
+
+[dev-dependencies]
+pretty_assertions = "1.4"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

@@ -1,0 +1,16 @@
+[component]
+name = "SigmaOS-debdiff"
+tier = 3
+stability = "beta"
+language = "rust"
+description = "debdiff-compatible comparison of .deb/.udeb/.changes/.dsc package sets (file lists, moved files, control files via wdiff)"
+upstream = []
+
+[contract]
+provides = ["debdiff", "sigmaos-debdiff"]
+depends_on = []
+
+[maturity]
+status = "Implemented"
+test_evidence = "cargo test"
+next_milestone = "--multi multiarch .changes resolution edge cases"
