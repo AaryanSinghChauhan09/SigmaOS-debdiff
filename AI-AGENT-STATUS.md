@@ -7,14 +7,39 @@ state. Regenerate rather than hand-editing; per-repo truth lives in
 ## Current working status
 
 - **Component:** SigmaOS-debdiff
-- **Description:** debdiff-compatible comparison of Debian binary and source packages (.deb/.udeb/.changes/.dsc sets)
-- **Implementation:** Rust crate — `src/lib.rs` + `src/main.rs`
+- **Description:** debdiff-compatible comparison of .deb/.udeb/.changes/.dsc package sets (file lists, moved files, control files via wdiff)
+- **Implementation:** Rust crate — 2 source file(s), ~2423 LOC
 - **Language:** rust · **Maturity:** Implemented
-- **Tests:** `tests/` present · **CI workflows:** `.github/workflows`
-- **Working tree:** clean
+- **Tests:** `tests/` present · **CI workflows:** 2
+- **Last commit:** debdiff: byte-faithful port of devscripts debdiff (2026-12-15)
+- **Working tree:** 1 uncommitted change(s)
 
-## Rules
+## Connection status
 
-- No unsafe code; GPL-3.0-or-later; SigmaOS identity only.
-- Gates: `cargo build && cargo test && cargo clippy --all-targets -- -D warnings && cargo fmt --check`.
-- Tests follow the AAA pattern.
+- **Origin:** https://github.com/AaryanSinghChauhan09/SigmaOS-debdiff.git
+- **Unpushed commits:** 0
+- **Registry:** declared in COMPONENTS.toml
+- **Interconnect:** `tools-sigmaos.sh` present
+- **Provides:** debdiff, sigmaos-debdiff
+- **Depends on:** —
+
+## AI agent rules for future development
+
+SigmaOS engineering baseline: SigmaOS engineering conventions.
+
+Fleet-wide rules (apply to every change in this repo):
+
+- SigmaOS-native code and docs only — no upstream project references;
+  GPL-3.0-or-later; SigmaOS identity.
+- `#![forbid(unsafe_code)]` at crate root (kernel/MM/driver modules excepted).
+- NO DEMO & NO STUB — real working code only; every change must build and
+  pass tests before commit.
+- AAA test pattern; run `cargo build`, `cargo test`,
+  `cargo clippy -- -D warnings`, `cargo fmt` (or the repo's equivalent
+  gates) before committing.
+- Keep `COMPONENT.toml`, `README.md` (`## See Also`), `tools-sigmaos.sh`,
+  and `AGENTS.md` truthful and current.
+- Single `main` branch; feature branches only for work needing tests.
+- Never commit secrets/keys/tokens — env vars or a secret manager only.
+- Component docs live in the GitHub Wiki; this file is generated status,
+  not prose documentation.

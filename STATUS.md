@@ -13,7 +13,7 @@
 - Verification gates: `cargo build`, `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`.
 - Tests: 7 integration tests building real `.deb` fixtures via `dpkg-deb` — identical/differing file lists, `-q` suppression, fatal error paths.
 - Delegates to `dpkg-deb`, `dpkg`, `wdiff`, `diff`, `interdiff`, `dpkg-source` like the reference tool.
-- Reference `debdiff` (devscripts) is not installed on this host; fidelity is by faithful port of the reference Perl implementation.
+- Differential verification: 27+ cases byte-identical (stdout/stderr/exit code) vs devscripts 2.23.7ubuntu0.2 `debdiff` — .deb pairs, .changes, --from/--to, --move/--renamed/--exclude/--show-moved/--controlfiles, --diffstat, -w, .dsc native/non-native (interdiff + dpkg-source manual)/quilt (3.0) paths, --auto-ver-sort, --no-unpack-tarballs, --apply-patches, --wdiff-source-control, and perl die/warn semantics including errno-propagated exit codes and undef-variable warnings under --no-conf.
 
 ## Connections
 
