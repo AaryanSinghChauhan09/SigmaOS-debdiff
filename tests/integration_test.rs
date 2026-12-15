@@ -70,10 +70,11 @@ fn version_and_help() {
 fn missing_operands_is_fatal() {
     // Arrange / Act — debdiff() prepends --no-conf
     let (out, err, code) = debdiff(&[]);
-    // Assert — Perl die => exit 255
+    // Assert — under --no-conf $debsdir is undef; perl die propagates
+    // $! (ENOENT from the failed -d stat) => exit 2, matching reference
     assert!(out.is_empty());
     assert!(String::from_utf8_lossy(&err).contains("fatal error"));
-    assert_eq!(code, 255);
+    assert_eq!(code, 2);
 }
 
 #[test]

@@ -8,10 +8,11 @@
 //! Fidelity target: byte-identical observable behaviour vs `debdiff` from
 //! Debian `devscripts`.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -32,6 +33,34 @@ const VERSION_BODY: &str = "This is debdiff, from the Debian devscripts package,
 // with trailing "\n\n" collapsed to "\n" and NULs stripped. die => exit 255.
 // ---------------------------------------------------------------------------
 
+thread_local! {
+    /// Perl's $! — set by the most recent failed syscall-ish operation.
+    static LAST_ERRNO: Cell<i32> = const { Cell::new(0) };
+    /// Perl's $?>>8 — exit code of the most recent waited-for child.
+    static LAST_CHILD: Cell<i32> = const { Cell::new(0) };
+}
+
+fn set_errno(e: &io::Error) {
+    LAST_ERRNO.with(|c| c.set(e.raw_os_error().unwrap_or(0)));
+}
+
+fn set_child(code: i32) {
+    LAST_CHILD.with(|c| c.set(code));
+}
+
+/// die exit status: $! if nonzero, else $?>>8 if nonzero, else 255.
+fn die_status() -> i32 {
+    let e = LAST_ERRNO.with(|c| c.get());
+    if e != 0 {
+        return e;
+    }
+    let ch = LAST_CHILD.with(|c| c.get());
+    if ch != 0 {
+        return ch;
+    }
+    255
+}
+
 fn fatal(prog: &str, line: u32, msg: &str) -> ! {
     let msg = msg.replace('\0', "");
     let mut out = format!("{}: fatal error at line {}:\n{}\n", prog, line, msg);
@@ -39,7 +68,7 @@ fn fatal(prog: &str, line: u32, msg: &str) -> ! {
         out.pop();
     }
     let _ = io::stderr().write_all(out.as_bytes());
-    std::process::exit(255);
+    std::process::exit(die_status());
 }
 
 fn fatal_errno(prog: &str, line: u32, msg: &str, e: &io::Error) -> ! {
@@ -249,7 +278,7 @@ fn parse_opts(args: &[String], prog: &str, conf_msg: &str, mut o: Opts) -> Opts 
             }
             "--move" | "--move-regex" | "-m" => {
                 if args.len() - i < 3 {
-                    malformed(prog, a, 234);
+                    malformed(prog, a, 233);
                 }
                 let regex = a == "--move-regex";
                 i += 1;
@@ -271,7 +300,7 @@ fn parse_opts(args: &[String], prog: &str, conf_msg: &str, mut o: Opts) -> Opts 
             }
             "--renamed" => {
                 if args.len() - i < 3 {
-                    malformed(prog, a, 256);
+                    malformed(prog, a, 255);
                 }
                 i += 1;
                 o.renamed.insert(args[i].clone(), args[i + 1].clone());
@@ -279,7 +308,7 @@ fn parse_opts(args: &[String], prog: &str, conf_msg: &str, mut o: Opts) -> Opts 
             }
             "--exclude" => {
                 if args.len() - i < 2 {
-                    malformed(prog, a, 265);
+                    malformed(prog, a, 264);
                 }
                 i += 1;
                 o.excludes.push(args[i].clone());
@@ -291,7 +320,7 @@ fn parse_opts(args: &[String], prog: &str, conf_msg: &str, mut o: Opts) -> Opts 
             }
             "--controlfiles" => {
                 if args.len() - i < 2 {
-                    malformed(prog, a, 276);
+                    malformed(prog, a, 275);
                 }
                 i += 1;
                 o.controlfiles = args[i].clone();
@@ -303,7 +332,7 @@ fn parse_opts(args: &[String], prog: &str, conf_msg: &str, mut o: Opts) -> Opts 
             }
             "--debs-dir" => {
                 if args.len() - i < 2 {
-                    malformed(prog, a, 285);
+                    malformed(prog, a, 284);
                 }
                 i += 1;
                 o.opt_debsdir = Some(args[i].clone());
@@ -406,14 +435,14 @@ fn parse_opts(args: &[String], prog: &str, conf_msg: &str, mut o: Opts) -> Opts 
             "--noconf" | "--no-conf" => {
                 fatal(
                     prog,
-                    353,
+                    232,
                     "--no-conf is only acceptable as the first command-line option!",
                 );
             }
             _ if a.starts_with('-') => {
                 fatal(
                     prog,
-                    359,
+                    232,
                     &format!(
                         "Unrecognised command-line option {}; run {} --help for more info",
                         a, prog
@@ -433,16 +462,18 @@ fn parse_opts(args: &[String], prog: &str, conf_msg: &str, mut o: Opts) -> Opts 
 // Process helpers — spawn() with wait_child semantics
 // ---------------------------------------------------------------------------
 
-fn spawn_inherit(cmd: &mut Command, nocheck: bool) {
-    let st = cmd
-        .stdin(Stdio::null())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit())
-        .status()
-        .unwrap_or_else(|e| fatal(PROG, 0, &format!("spawn failed: {}", errno_str(&e))));
-    if !nocheck && !st.success() {
-        fatal(PROG, 0, "Command failed");
-    }
+/// Dpkg::IPC::spawn die for an uncaught nonzero child:
+/// "prog: error: CMD args subprocess returned exit status N" then exit N
+/// (die propagates $?>>8).
+fn spawn_die(prog: &str, desc: &str, code: i32) -> ! {
+    let _ = writeln!(
+        io::stderr(),
+        "{}: error: {} subprocess returned exit status {}",
+        prog,
+        desc,
+        code
+    );
+    std::process::exit(if code > 0 { code } else { die_status() });
 }
 
 fn have_tool(name: &str) -> bool {
@@ -474,45 +505,72 @@ fn have_tool(name: &str) -> bool {
 /// Perl -r test: file exists and is readable (access R_OK semantics,
 /// approximated by a successful open — dirs open fine on Linux).
 fn perl_r(p: &Path) -> bool {
-    fs::File::open(p).is_ok()
+    match fs::File::open(p) {
+        Ok(_) => true,
+        Err(e) => {
+            set_errno(&e);
+            false
+        }
+    }
 }
 
-fn dpkg_deb_c(deb: &str) -> String {
-    let out = Command::new("dpkg-deb")
+fn dpkg_deb_c(deb: &str, line: u32) -> String {
+    let out = match Command::new("dpkg-deb")
         .arg("-c")
         .arg(deb)
         .env("LC_ALL", "C")
         .output()
-        .unwrap_or_else(|_| fatal(PROG, 451, &format!("dpkg-deb -c {} failed!", deb)));
+    {
+        Ok(o) => o,
+        Err(e) => {
+            set_errno(&e);
+            fatal(PROG, line, &format!("dpkg-deb -c {} failed!", deb));
+        }
+    };
     if !out.status.success() {
-        fatal(PROG, 451, &format!("dpkg-deb -c {} failed!", deb));
+        set_child(out.status.code().unwrap_or(-1));
+        fatal(PROG, line, &format!("dpkg-deb -c {} failed!", deb));
     }
     String::from_utf8_lossy(&out.stdout).to_string()
 }
 
-fn dpkg_deb_i(deb: &str) -> String {
-    let out = Command::new("dpkg-deb")
+fn dpkg_deb_i(deb: &str, line: u32) -> String {
+    let out = match Command::new("dpkg-deb")
         .arg("-I")
         .arg(deb)
         .env("LC_ALL", "C")
         .output()
-        .unwrap_or_else(|_| fatal(PROG, 463, &format!("dpkg-deb -I {} failed!", deb)));
+    {
+        Ok(o) => o,
+        Err(e) => {
+            set_errno(&e);
+            fatal(PROG, line, &format!("dpkg-deb -I {} failed!", deb));
+        }
+    };
     if !out.status.success() {
-        fatal(PROG, 463, &format!("dpkg-deb -I {} failed!", deb));
+        set_child(out.status.code().unwrap_or(-1));
+        fatal(PROG, line, &format!("dpkg-deb -I {} failed!", deb));
     }
     String::from_utf8_lossy(&out.stdout).to_string()
 }
 
 fn dpkg_deb_e(debpath: &str, dir: &Path) -> Result<(), String> {
-    let st = Command::new("dpkg-deb")
+    let st = match Command::new("dpkg-deb")
         .arg("-e")
         .arg(debpath)
         .arg(dir)
         .status()
-        .map_err(|e| errno_str(&e))?;
+    {
+        Ok(s) => s,
+        Err(e) => {
+            set_errno(&e);
+            return Err(errno_str(&e));
+        }
+    };
     if st.success() {
         Ok(())
     } else {
+        set_child(st.code().unwrap_or(-1));
         Err(format!("dpkg-deb -e {} failed!", debpath))
     }
 }
@@ -1071,9 +1129,40 @@ pub fn run(args: &[String]) -> i32 {
 
     // No operands: guess from debian/changelog in a source directory
     if operands.is_empty() {
+        // Under --no-conf without --debs-dir, $debsdir is undef in the
+        // reference: `-d $debsdir` warns, then fatal(undef) warns again
+        // while interpolating @_ and dies with an empty message.
+        if no_conf && o.opt_debsdir.is_none() {
+            let f = std::env::args().next().unwrap_or_else(|| prog.to_string());
+            let _ = writeln!(
+                io::stderr(),
+                "Use of uninitialized value $debsdir in -d at {} line 387.",
+                f
+            );
+            let _ = writeln!(
+                io::stderr(),
+                "Use of uninitialized value $_[0] in join or string at {} line 1236.",
+                f
+            );
+            // the failed -d stat leaves $! = ENOENT
+            LAST_ERRNO.set(2);
+            let _ = writeln!(io::stderr(), "{}: fatal error at line 387:", prog);
+            std::process::exit(die_status());
+        }
         let namepat_ok = |c: char| c.is_ascii_alphanumeric() || "-+.".contains(c);
-        if !Path::new(&debsdir).is_dir() {
-            fatal(prog, 387, &debsdir_warning);
+        match fs::metadata(&debsdir) {
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => {
+                // exists but not a dir: perl -d uses stat which succeeds,
+                // so -d is simply false without setting $! meaningfully;
+                // errno stays whatever it was — emulate with ENOTDIR? Perl
+                // -d on a file returns false; $! unchanged (stat succeeded).
+                fatal(prog, 387, &debsdir_warning);
+            }
+            Err(e) => {
+                set_errno(&e);
+                fatal(prog, 387, &debsdir_warning);
+            }
         }
         let chl = Path::new("debian/changelog");
         if !perl_r(chl) {
@@ -1127,7 +1216,7 @@ pub fn run(args: &[String]) -> i32 {
         if !ok2 {
             fatal(
                 prog,
-                420,
+                419,
                 "The two filenames must have the same suffix, either .deb, .udeb, .changes or .dsc",
             );
         }
@@ -1156,10 +1245,10 @@ pub fn run(args: &[String]) -> i32 {
         let deb_b = operands[1].clone();
         singledeb[1] = Some(deb_a.clone());
         singledeb[2] = Some(deb_b.clone());
-        let c1 = dpkg_deb_c(&deb_a);
-        let i1 = dpkg_deb_i(&deb_a);
-        let c2 = dpkg_deb_c(&deb_b);
-        let i2 = dpkg_deb_i(&deb_b);
+        let c1 = dpkg_deb_c(&deb_a, 451);
+        let i1 = dpkg_deb_i(&deb_a, 463);
+        let c2 = dpkg_deb_c(&deb_b, 451);
+        let i2 = dpkg_deb_i(&deb_b, 463);
         d1 = process_debc(&c1, o.ignore_dirs, &o.moves, true);
         d1.extend(process_deb_i(&i1));
         d2 = process_debc(&c2, o.ignore_dirs, &[], false);
@@ -1174,7 +1263,7 @@ pub fn run(args: &[String]) -> i32 {
                 if ops.len() < 2 {
                     fatal(
                         prog,
-                        481,
+                        479,
                         "Missing .deb names or missing --to!  (Run debdiff -h for help)\n",
                     );
                 }
@@ -1188,14 +1277,28 @@ pub fn run(args: &[String]) -> i32 {
             } else {
                 let changes = ops.remove(0);
                 let cpath = Path::new(&changes);
-                let text = match fs::read_to_string(cpath) {
-                    Ok(t) => t,
-                    Err(e) => fatal(
-                        prog,
-                        496,
-                        &format!("Couldn't open {}: {}", changes, errno_str(&e)),
-                    ),
+                // open CHANGES, $changes or fatal "Couldn't open $changes: $!"
+                // (statement starts at 'open' -> reported line 495)
+                let mut ch_file = match fs::File::open(cpath) {
+                    Ok(f) => f,
+                    Err(e) => {
+                        set_errno(&e);
+                        fatal(
+                            prog,
+                            495,
+                            &format!("Couldn't open {}: {}", changes, errno_str(&e)),
+                        );
+                    }
                 };
+                let mut text = String::new();
+                if let Err(e) = ch_file.read_to_string(&mut text) {
+                    set_errno(&e);
+                    fatal(
+                        prog,
+                        509,
+                        &format!("Problem reading {}: {}", changes, errno_str(&e)),
+                    );
+                }
                 let mut infiles = false;
                 for line in text.lines() {
                     // last if $infiles and /^[^ ]/ — a non-space char ends it;
@@ -1235,8 +1338,8 @@ pub fn run(args: &[String]) -> i32 {
                 if !perl_r(Path::new(deb)) {
                     fatal(prog, 520, &format!("Can't read file: {}", deb));
                 }
-                let debc = dpkg_deb_c(deb);
-                let debi = dpkg_deb_i(deb);
+                let debc = dpkg_deb_c(deb, 532);
+                let debi = dpkg_deb_i(deb, 543);
                 let mut debname = deb.rsplit('/').next().unwrap_or(deb).to_string();
                 if let Some(u) = debname.find('_') {
                     debname.truncate(u);
@@ -1947,7 +2050,20 @@ fn dsc_compare(
                 );
                 header = header.replace(".diff.gz", "");
                 print!("{}", header);
-                spawn_inherit(Command::new("diffstat").arg(&filename), false);
+                let fst = Command::new("diffstat")
+                    .arg(&filename)
+                    .status()
+                    .unwrap_or_else(|e| {
+                        set_errno(&e);
+                        spawn_die(prog, &format!("diffstat {}", filename.display()), -1);
+                    });
+                if !fst.success() {
+                    spawn_die(
+                        prog,
+                        &format!("diffstat {}", filename.display()),
+                        fst.code().unwrap_or(-1),
+                    );
+                }
                 println!();
             }
             if fs::metadata(&filename)
@@ -2004,15 +2120,16 @@ fn dsc_compare(
             if let Some(orig) = &origs[i] {
                 let src = other_dir.join(orig);
                 let dst = diri.join(orig);
-                if fs::copy(&src, &dst).is_err() {
+                if let Err(e) = fs::copy(&src, &dst) {
+                    set_errno(&e);
                     fatal(
                         prog,
-                        731,
+                        730,
                         &format!(
                             "copy {} {}: {}",
                             src.display(),
                             diri.display(),
-                            errno_str(&io::Error::last_os_error())
+                            errno_str(&e)
                         ),
                     );
                 }
@@ -2020,31 +2137,23 @@ fn dsc_compare(
             if let Some(df) = &diffs[i] {
                 let src = Path::new(df);
                 let dst = diri.join(src.file_name().unwrap());
-                if fs::copy(src, &dst).is_err() {
+                if let Err(e) = fs::copy(src, &dst) {
+                    set_errno(&e);
                     fatal(
                         prog,
                         733,
-                        &format!(
-                            "copy {} {}: {}",
-                            df,
-                            diri.display(),
-                            errno_str(&io::Error::last_os_error())
-                        ),
+                        &format!("copy {} {}: {}", df, diri.display(), errno_str(&e)),
                     );
                 }
             }
             let src = Path::new(&dsc_path);
             let dst = diri.join(src.file_name().unwrap());
-            if fs::copy(src, &dst).is_err() {
+            if let Err(e) = fs::copy(src, &dst) {
+                set_errno(&e);
                 fatal(
                     prog,
                     734,
-                    &format!(
-                        "copy {} {}: {}",
-                        dsc_path,
-                        diri.display(),
-                        errno_str(&io::Error::last_os_error())
-                    ),
+                    &format!("copy {} {}: {}", dsc_path, diri.display(), errno_str(&e)),
                 );
             }
             let dscx = Path::new(&dsc_path)
@@ -2060,12 +2169,21 @@ fn dsc_compare(
                 .current_dir(diri)
                 .stdout(Stdio::null())
                 .stderr(Stdio::inherit());
-            // spawn without nocheck: nonzero dies like the reference
-            let st = cmd2
-                .status()
-                .unwrap_or_else(|e| fatal(prog, 0, &format!("spawn failed: {}", errno_str(&e))));
+            // spawn without nocheck and without eval: nonzero dies like
+            // Dpkg::IPC — "debdiff: error: ... subprocess returned exit status N"
+            let mut desc = String::from("dpkg-source");
+            for op in &opts {
+                desc.push(' ');
+                desc.push_str(op);
+            }
+            desc.push(' ');
+            desc.push_str(&dscx);
+            let st = cmd2.status().unwrap_or_else(|e| {
+                set_errno(&e);
+                spawn_die(prog, &desc, -1);
+            });
             if !st.success() {
-                fatal(prog, 739, "dpkg-source failed");
+                spawn_die(prog, &desc, st.code().unwrap_or(-1));
             }
         }
         // first subdirectory of diri
@@ -2112,10 +2230,22 @@ fn dsc_compare(
             }
         }
         if fmt == "3.0 (quilt)" && o.apply_patches {
-            let _ = Command::new("rm")
+            let target = diri.join(&sdir[i]).join(".pc");
+            let st = Command::new("rm")
                 .arg("-fr")
-                .arg(diri.join(&sdir[i]).join(".pc"))
-                .status();
+                .arg(&target)
+                .status()
+                .unwrap_or_else(|e| {
+                    set_errno(&e);
+                    spawn_die(prog, &format!("rm -fr {}", target.display()), -1);
+                });
+            if !st.success() {
+                spawn_die(
+                    prog,
+                    &format!("rm -fr {}", target.display()),
+                    st.code().unwrap_or(-1),
+                );
+            }
         }
     }
 
@@ -2136,7 +2266,20 @@ fn dsc_compare(
 
     if have_diffstat && o.show_diffstat {
         println!("diffstat for {} {}\n", sdir[1], sdir[2]);
-        spawn_inherit(Command::new("diffstat").arg(&filename), false);
+        let fst = Command::new("diffstat")
+            .arg(&filename)
+            .status()
+            .unwrap_or_else(|e| {
+                set_errno(&e);
+                spawn_die(prog, &format!("diffstat {}", filename.display()), -1);
+            });
+        if !fst.success() {
+            spawn_die(
+                prog,
+                &format!("diffstat {}", filename.display()),
+                fst.code().unwrap_or(-1),
+            );
+        }
         println!();
     }
 
