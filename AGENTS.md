@@ -29,3 +29,7 @@ cargo fmt --check
   --control/--nocontrol/--controlfiles, --wp/--wl/--wt, --show-moved,
   --diffstat, --ignore-space, --debs-dir, --quiet, --auto-ver-sort,
   --unpack-tarballs, --apply-patches, --no-conf/--noconf, --help, --version.
+
+## Repository Skill
+
+- Read `.agents/skills/sigmaos-debdiff-maintenance/SKILL.md` before changing code, tests, manifests, or documentation.
