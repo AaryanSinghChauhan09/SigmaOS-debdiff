@@ -1,6 +1,6 @@
 ---
 name: sigmaos-debdiff-maintenance
-description: Maintain SigmaOS-debdiff (system): debdiff-compatible comparison of .deb/.udeb/.changes/.dsc package sets (file lists, moved files, control files via wdiff)
+description: "Maintain SigmaOS-debdiff (system): debdiff-compatible comparison of .deb/.udeb/.changes/.dsc package sets (file lists, moved files, control files via wdiff)"
 ---
 
 # SigmaOS-debdiff Maintenance & Parity Skill
