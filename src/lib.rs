@@ -1,12 +1,11 @@
-//! `debdiff`-compatible tool: compare Debian binary and source packages.
+// SPDX-License-Identifier: GPL-3.0-or-later
+#![forbid(unsafe_code)]
+//! `debdiff`-compatible tool: compare binary and source `.deb` packages.
 //!
 //! Handles `.deb`/`.udeb` pairs, `.changes` pairs, `--from`/`--to`
 //! multi-package sets, and `.dsc` source-package diffs, delegating to
 //! `dpkg-deb`, `wdiff`, `diff`, `interdiff`, `dpkg-source`, `tar`, `rm`
-//! and `diffstat` exactly like the reference devscripts tool.
-//!
-//! Fidelity target: byte-identical observable behaviour vs `debdiff` from
-//! Debian `devscripts`.
+//! and `diffstat`.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -26,7 +25,7 @@ fn usage(conf_msg: &str) -> String {
     )
 }
 
-const VERSION_BODY: &str = "This is debdiff, from the Debian devscripts package, version 2.23.7ubuntu0.2\nThis code is copyright 1999,2000,2001 by Julian Gilbey <jdg@debian.org>,\nbased on original code which is copyright 1998,1999 by\nYann Dirson <dirson@debian.org>\nThis program comes with ABSOLUTELY NO WARRANTY.\nYou are free to redistribute this code under the terms of the\nGNU General Public License, version 2 ONLY.\n";
+const VERSION_BODY: &str = "debdiff (SigmaOS) 0.1.0\nCopyright (C) 2026 SigmaOS Contributors.\nLicense GPL-3.0-or-later.\n";
 
 // ---------------------------------------------------------------------------
 // fatal() — mirrors the Perl helper: "prog: fatal error at line N:\nMSG\n"
