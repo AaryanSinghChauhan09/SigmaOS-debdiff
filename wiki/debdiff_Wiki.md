@@ -6,7 +6,7 @@ debdiff-compatible comparison of .deb/.udeb/.changes/.dsc package sets (file lis
 
 SigmaOS-debdiff is a SigmaOS component. **Language:** rust · **Tier:** 3 · **Stability:** beta
 
-**Provides:** `debdiff` `sigmaos-debdiff`
+**Provides:** `debdiff`, `sigmaos-debdiff`
 
 **Depends on:** (none)
 
