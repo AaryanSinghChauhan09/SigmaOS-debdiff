@@ -3,7 +3,7 @@
 ## Component
 
 - **Name:** SigmaOS-debdiff
-- **Description:** debdiff-compatible comparison of Debian binary and source packages (.deb/.udeb/.changes/.dsc sets)
+- **Description:** debdiff-compatible comparison of .deb/.udeb/.changes/.dsc package sets (file lists, moved files, control files via wdiff)
 - **Manifest:** `COMPONENT.toml`
 - **Agent rules:** `AGENTS.md`
 
