@@ -78,7 +78,7 @@ Architecture: ${ARCH}
 Maintainer: SigmaOS Contributors <sigmaos@users.noreply.github.com>
 Section: utils
 Priority: optional
-Depends: libc6, patchutils
+Depends: libc6, patchutils, wdiff
 Description: SigmaOS debdiff-compatible .deb/.dsc/.changes differ
  debdiff provides the SigmaOS implementation of the
  corresponding Debian tool for the trixie-sigmaos overlay.
