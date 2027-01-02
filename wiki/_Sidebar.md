@@ -1,6 +1,6 @@
 ## SigmaOS-debdiff
 
-- [Home](Home.md) — SigmaOS-debdiff Wiki
+- [Home](Home.md)
 - [debdiff_Wiki](debdiff_Wiki.md) — SigmaOS-debdiff Component Wiki
 - [Regression-matrix](Regression-matrix.md) — SigmaOS-SigmaOS-debdiff — Regression Matrix
 - [SIGMAOS-DEBDIFF_Wiki](SIGMAOS-DEBDIFF_Wiki.md) — SigmaOS-SigmaOS-debdiff Component Wiki
